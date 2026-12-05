@@ -1,0 +1,28 @@
+name: Process Store Header Image
+
+on: workflow_dispatch 
+
+jobs:
+  process-header:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install Pillow
+
+      - name: Execute script
+        run: python process_header.py
+
+      - name: Upload output artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Also-Alien-Store-Header
+          path: final_header.jpg
