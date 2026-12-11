@@ -7,7 +7,6 @@ on:
     paths:
       - 'AST_feature_raw.jpg'
       - 'AST_feature_raw.jpeg'
-      - 'AST_feature_raw'
   workflow_dispatch:
 
 permissions:
@@ -21,10 +20,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install Pillow
+
       - name: Detect input image
         id: detect_image
         run: |
-          # Detect input file regardless of case or jpeg extension
           for ext in jpg jpeg JPG JPEG; do
             if [ -f "AST_feature_raw.$ext" ]; then
               echo "INPUT_FILE=AST_feature_raw.$ext" >> $GITHUB_ENV
@@ -32,36 +40,45 @@ jobs:
               exit 0
             fi
           done
-          
-          if [ -f "AST_feature_raw" ]; then
-            echo "INPUT_FILE=AST_feature_raw" >> $GITHUB_ENV
-            echo "✅ Found image: AST_feature_raw"
-            exit 0
-          fi
-          
           echo "❌ ERROR: Could not find AST_feature_raw.jpg or AST_feature_raw.jpeg in the repository root."
           exit 1
 
-      - name: Convert to exact 1024x500
+      - name: Convert to exact 1024x500 using Python
         run: |
-          OUTPUT_FILE="AST_feature_1024x500.png"
-          
-          # Smart crop & resize to exact 1024x500 while preserving aspect ratio
-          # (scales to cover 1024x500, centers, and clips minimal excess height)
-          convert "$INPUT_FILE" \
-            -resize 1024x500^ \
-            -gravity center \
-            -extent 1024x500 \
-            -quality 95 \
-            "$OUTPUT_FILE"
+          python -c "
+          from PIL import Image
+          import os
 
-          # Verify exact resolution
-          ACTUAL_SIZE=$(identify -format "%wx%h" "$OUTPUT_FILE")
-          echo "✅ Created $OUTPUT_FILE with size: $ACTUAL_SIZE"
-          if [ "$ACTUAL_SIZE" != "1024x500" ]; then
-            echo "❌ Size verification failed: expected 1024x500, got $ACTUAL_SIZE"
-            exit 1
-          fi
+          input_file = os.environ.get('INPUT_FILE', 'AST_feature_raw.jpg')
+          output_file = 'AST_feature_1024x500.png'
+
+          target_w, target_h = 1024, 500
+
+          img = Image.open(input_file)
+          w, h = img.size
+
+          # Calculate crop to center and preserve aspect ratio at 1024x500
+          aspect_target = target_w / target_h
+          aspect_img = w / h
+
+          if aspect_img > aspect_target:
+              # Image is wider: match height, crop width
+              new_h = target_h
+              new_w = int(w * (target_h / h))
+              img_resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+              left = (new_w - target_w) // 2
+              img_cropped = img_resized.crop((left, 0, left + target_w, target_h))
+          else:
+              # Image is taller: match width, crop height
+              new_w = target_w
+              new_h = int(h * (target_w / w))
+              img_resized = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+              top = (new_h - target_h) // 2
+              img_cropped = img_resized.crop((0, top, target_w, top + target_h))
+
+          img_cropped.save(output_file, 'PNG', optimize=True)
+          print(f'✅ Successfully resized {input_file} to {output_file} ({target_w}x{target_h})')
+          "
 
       - name: Commit and push to main
         run: |
