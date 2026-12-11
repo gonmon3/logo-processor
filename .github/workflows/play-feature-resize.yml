@@ -1,0 +1,86 @@
+name: Convert Play Store Feature Graphic
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'AST_feature_raw.jpg'
+      - 'AST_feature_raw.jpeg'
+      - 'AST_feature_raw'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  resize-graphic:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect input image
+        id: detect_image
+        run: |
+          # Detect input file regardless of case or jpeg extension
+          for ext in jpg jpeg JPG JPEG; do
+            if [ -f "AST_feature_raw.$ext" ]; then
+              echo "INPUT_FILE=AST_feature_raw.$ext" >> $GITHUB_ENV
+              echo "✅ Found image: AST_feature_raw.$ext"
+              exit 0
+            fi
+          done
+          
+          if [ -f "AST_feature_raw" ]; then
+            echo "INPUT_FILE=AST_feature_raw" >> $GITHUB_ENV
+            echo "✅ Found image: AST_feature_raw"
+            exit 0
+          fi
+          
+          echo "❌ ERROR: Could not find AST_feature_raw.jpg or AST_feature_raw.jpeg in the repository root."
+          exit 1
+
+      - name: Convert to exact 1024x500
+        run: |
+          OUTPUT_FILE="AST_feature_1024x500.png"
+          
+          # Smart crop & resize to exact 1024x500 while preserving aspect ratio
+          # (scales to cover 1024x500, centers, and clips minimal excess height)
+          convert "$INPUT_FILE" \
+            -resize 1024x500^ \
+            -gravity center \
+            -extent 1024x500 \
+            -quality 95 \
+            "$OUTPUT_FILE"
+
+          # Verify exact resolution
+          ACTUAL_SIZE=$(identify -format "%wx%h" "$OUTPUT_FILE")
+          echo "✅ Created $OUTPUT_FILE with size: $ACTUAL_SIZE"
+          if [ "$ACTUAL_SIZE" != "1024x500" ]; then
+            echo "❌ Size verification failed: expected 1024x500, got $ACTUAL_SIZE"
+            exit 1
+          fi
+
+      - name: Commit and push to main
+        run: |
+          OUTPUT_FILE="AST_feature_1024x500.png"
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$OUTPUT_FILE"
+          
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Auto-generate 1024x500 Google Play feature graphic [skip ci]"
+            git push origin main
+            echo "✅ Pushed AST_feature_1024x500.png to main branch."
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-store-feature-graphic
+          path: AST_feature_1024x500.png
+          if-no-files-found: error
